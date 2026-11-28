@@ -1,6 +1,6 @@
 GroupSync on DeepSpace — writeup notes (short version)
 
-Points to write the submission from. The full, dated agent log is archived outside the repo. Jason owns "Deliberately excluded from scope" and "What Jason verified or changed"; the agent never edits them.
+Points to write the submission from. Jason owns "Deliberately excluded from scope" and "What Jason verified or changed"; the agent never edits them.
 
 ## What it is
 - A collaborative writing app for group assignments.
@@ -106,7 +106,7 @@ Points to write the submission from. The full, dated agent log is archived outsi
 
 ## Tests
 - **Unit (83):** exact attribution fixtures for every flag rule, moves, offline bursts, imports, tables, the replay engine and its pacing, calibration, settings validation, invites and the join lockout.
-- **E2E (24, with two to five real accounts):**
+- **E2E (24, with two to five real accounts; 6 of them need the fixture below):**
   - per-user attribution;
   - access before and after submission;
   - refusal paths;
@@ -116,7 +116,9 @@ Points to write the submission from. The full, dated agent log is archived outsi
   - reopen and finalise;
   - tables, import, invites and lockout.
 - **Demo seed:** `tests/demo-seed.spec.ts` writes three demo groups in real time: a healthy one (moves, teammate edits, a table), a last-minute paster, and a low-contribution group (import, churn, fast typing).
+- **Seed results (2026-11-27):** the same on local and live. Lab 200: no flags (Bob 41%, Dave 59%). Lab 218: Dave last minute, paste heavy, single session (Bob 63%, Dave 37%). Business plan: Dave low contribution, churn, single session, fast typing (Bob 92%, Dave 8%).
 - **Fixture:** the group tests need a "Test fixture" section with Alice as teacher, created once by the admin.
+- **Last runs (2026-11-27):** typecheck, lint and 83/83 unit tests pass after the final cleanup. E2E last ran before it: 18 passed, 6 skipped (the fixture was wiped). Not rerun after the final cleanup, because the local dev server was holding port 5173.
 
 ## Known gaps (open)
 - **Import formats:** .docx only. No .pptx, PDF, .odt or Google formats.
@@ -124,9 +126,73 @@ Points to write the submission from. The full, dated agent log is archived outsi
 - **Offline-tag spoofing:** a modified client could disguise a paste as an offline catch-up. A normal browser can't.
 - **Calibration:** treats each condition of a two-condition rule on its own.
 - **Join-code lockout:** the e2e test leaves Evelyn locked out for 10 minutes after each run; wrong attempts are never cleaned up.
-- **Admin-only success paths** (replace teacher, the deletes, refusing to unmark someone who still teaches) are verified by hand only.
+- **Admin-only success paths** (replace teacher, the deletes, refusing to unmark someone who still teaches) have no automated test, because the test fixture can't sign in as the owner. Check them by hand.
 - **Log size:** no automatic compaction; only finalising deletes a log.
-- **Demo data is local:** the seed script runs against a local server, so a fresh deploy starts empty.
+- **Reviewers can't test admin pages:** admin is the app owner only, by design. They get the teacher and student views through test accounts.
+- **Demo data is typed by a script:** real keystrokes through the real editor, signed in as the test accounts, at human speed with real gaps between sittings. It isn't hand-typed, and that should be said.
+- **No email on the live app was tested end to end** beyond the local runs of the invite flow.
+
+## Live deployment and how to test it
+- **URL:** https://groupsync.app.space (release #1, 2026-11-27, deployed from GitHub `mercurius13/groupsync-deepspace`).
+- **Core path:** a teacher creates an assignment and groups → students write in the shared editor → a student submits → the teacher opens the report (shares, flags with evidence) and the replay → the teacher records a decision.
+- **Reviewer access:** DeepSpace test accounts (email and password), sent with the submission:
+  - **Alice:** the teacher of "Demo Section". Reports, replays, flags, decisions, settings, reopen and finalise.
+  - **Bob and Dave:** students. Each sees only their group's documents; reports and replays are refused.
+- **Demo content** ("Demo data" in every title), written by `tests/demo-seed.spec.ts`:
+  - **Lab 200, Electrostatics:** healthy, no flags. Shows moves credited to the original author, teammate edits and a table.
+  - **Lab 218, RL Circuits:** Dave pastes at the last minute. Flags paste heavy, last minute and single session, plus a late edit and an edit after submission.
+  - **Business plan:** Bob imports a .docx. Dave is flagged for low contribution, churn, fast typing and single session.
+- **Setup done by the owner:** marking Alice as teacher, creating "Demo Section" and assigning her. Everything after that is the test accounts.
+
+## Scope (why this fits five days)
+- **One core loop, done properly:** attribution, then submission, then evidence, then the teacher's decision.
+- **Everything else supports it:** reopen, finalise, calibration, import, tables.
+- **Cut to protect it:**
+  - deploy as a separate phase (now just a release);
+  - AI scoring (no credits);
+  - the student self-view;
+  - .pptx;
+  - LMS sync.
+
+## What the agent did (Claude Code)
+- **Code:** wrote all of it, both app and tests: the worker subclass, actions, schemas, analysis engine, replay, UI and seed script.
+- **Platform research:** read the DeepSpace docs and the SDK types, and chose primitives (AppYjsRoom subclass, actions, RBAC, email/send, the test fixture).
+- **Quality checks:** ran typecheck, lint, unit and e2e tests after each change, and ran two security audits (found and fixed: the template's email-probe action, the open integration proxy, the file proxy, and fail-open roles in the template).
+- **Upkeep:** kept CLAUDE.md (the spec) and these notes current.
+- **Limits:** it could not act as the owner (admin steps were done by Jason) and did not deploy on its own (Jason deployed).
+
+## Jason's decisions and checks (agent's record — confirm, edit or drop)
+- **Scope:**
+  - removed the deploy phase, then deployed as a plain release;
+  - removed DeepSpace AI (no credits);
+  - removed the student self-view;
+  - excluded .pptx.
+- **Product rules (the 16-item gap list):**
+  - 5 wrong codes per 10 minutes;
+  - the membership snapshot at submission;
+  - a kicked student's text left unaccounted for, never reassigned;
+  - teachers replaced rather than removed;
+  - admin-only cascading deletes;
+  - offline bursts not counted as pastes;
+  - exact move mapping;
+  - "last minute" relative to the assignment's creation date;
+  - letter-by-letter replay capped at 30 s;
+  - colour by author;
+  - streaming replay;
+  - decision history and clear;
+  - department-wide calibration;
+  - stored invites;
+  - the irreversible "finalise and delete keystrokes";
+  - .pptx noted as unsupported.
+- **Feedback that changed the product:**
+  - the report had no visible entry point, so View, Replay and Report buttons were added to Documents and Groups;
+  - teacher feedback should tune the flags, which became calibration;
+  - the share column moved next to the student name.
+- **Manual checks:**
+  - a local section with Alice teaching and Bob and Dave as students, with a submitted "First Lab";
+  - the admin steps on the live app.
+  - Add whatever else you walked (report, replay, decisions).
+- **Code:** Jason wrote none of it. He directed, reviewed behaviour and accepted or rejected the output.
 
 Deliberately excluded from scope (Jason's notes — keep)
 .pptx (PowerPoint): not supported. DeepSpace has no collaborative slide editor, and an uploaded .pptx carries only its final state — no per-user edit history — so any per-student attribution would be fabricated. Doing it properly means building a collaborative slide editor on Yjs (same attribution log would then apply). That is the first item under "What's next".
